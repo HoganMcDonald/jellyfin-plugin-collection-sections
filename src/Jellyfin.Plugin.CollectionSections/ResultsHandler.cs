@@ -71,7 +71,11 @@ namespace Jellyfin.Plugin.CollectionSections
             m_logger.LogInformation($"{payload.AdditionalData} - Collection: {timer.ElapsedMilliseconds}ms");
         
             List<BaseItem> items =  collection?.GetChildren(user, true, null).ToList() ?? new List<BaseItem>();
-            
+            if (collection != null)
+            {
+                items = KeepCollectionOrder(collection, items);
+            }
+
             m_logger.LogInformation($"{payload.AdditionalData} - Children: {timer.ElapsedMilliseconds}ms");
             items = items.Take(Math.Min(items.Count, 16)).ToList();
             m_logger.LogInformation($"{payload.AdditionalData} - ToList: {timer.ElapsedMilliseconds}ms");
@@ -81,6 +85,30 @@ namespace Jellyfin.Plugin.CollectionSections
             
             timer.Stop();
             return results;
+        }
+
+        /// <summary>
+        /// A collection whose display order is "Default" keeps its items in the order they were added, as its own
+        /// page shows them. GetChildren still returns them by release date, so put them back in that order.
+        /// </summary>
+        private static List<BaseItem> KeepCollectionOrder(BoxSet collection, List<BaseItem> items)
+        {
+            if (!string.Equals(collection.DisplayOrder, "Default", StringComparison.OrdinalIgnoreCase))
+            {
+                return items;
+            }
+
+            Dictionary<Guid, int> positions = new Dictionary<Guid, int>();
+            for (int i = 0; i < collection.LinkedChildren.Length; i++)
+            {
+                Guid? itemId = collection.LinkedChildren[i].ItemId;
+                if (itemId.HasValue)
+                {
+                    positions.TryAdd(itemId.Value, i);
+                }
+            }
+
+            return items.OrderBy(item => positions.TryGetValue(item.Id, out int position) ? position : int.MaxValue).ToList();
         }
 
         public QueryResult<BaseItemDto> GetPlaylistResults(HomeScreenSectionPayload payload)
